@@ -8,16 +8,19 @@ serves, and tells the app what it shows. The query layer answers live queries ov
 **Status: alpha, for testing.** The package is on npm under the dist-tag `alpha`:
 
 ```sh
-npm install @agentruntime/abcp-client@alpha
+npm install @agentruntime-labs/abcp-client@alpha
 ```
 
-This is client `2.0.0-alpha.7`, which pairs with abcp-server `v2.0.0-alpha.6`. The wire files are byte-identical to client
-`2.0.0-alpha.6`; alpha.7 changes only packaging and docs. Licensed under the Apache License 2.0 (see `LICENSE`).
+This is client `2.0.0-alpha.8`, which pairs with abcp-server `v2.0.0-alpha.6`. The wire files are byte-identical to client
+`2.0.0-alpha.6`; alpha.7 and alpha.8 change only packaging and docs. Licensed under the Apache License 2.0 (see `LICENSE`).
+
+Earlier releases named the package `@agentruntime/abcp-client`; that name was never published on npm. Import from
+`@agentruntime-labs/abcp-client`.
 
 Two things to know before you start:
 
 - The ABCP server is not publicly available yet, so outside the project the client runs against its in-process fake server
-  (`@agentruntime/abcp-client/fake`).
+  (`@agentruntime-labs/abcp-client/fake`).
 - The ABCP specification is not public yet. Rule ids in the docs and in code comments (for example `[XKS-6]`, `09 [READ-35]`)
   refer to it.
 
@@ -27,26 +30,26 @@ Node 22 or later. Import from the package paths below (ES modules; TypeScript fi
 
 | Import | What it is |
 | --- | --- |
-| `@agentruntime/abcp-client` | the root: the namespaces `types`, `sync`, `host`, `admin` (the wire messages), `rules`, `engine`, `fake`, `query` |
-| `@agentruntime/abcp-client/engine` | the engine: `Engine`, storage and manifest interfaces, the error types |
-| `@agentruntime/abcp-client/net` | the transport: `createWebTransport`, token handling, manifest loading |
-| `@agentruntime/abcp-client/net/node` | `createNodeTransport`, the transport for Node |
-| `@agentruntime/abcp-client/net/web` | `createWebTransport` alone, for browsers |
-| `@agentruntime/abcp-client/platform` | browser storage (IndexedDB), Web Locks and tab coordination |
-| `@agentruntime/abcp-client/platform/node` | `createNodeHost`: file storage and tab hosting for Node |
-| `@agentruntime/abcp-client/platform/web` | `createWebHost`: the browser host |
-| `@agentruntime/abcp-client/query` | the local query layer |
-| `@agentruntime/abcp-client/fake` | an in-process fake server, with a manual clock, for tests of an app |
+| `@agentruntime-labs/abcp-client` | the root: the namespaces `types`, `sync`, `host`, `admin` (the wire messages), `rules`, `engine`, `fake`, `query` |
+| `@agentruntime-labs/abcp-client/engine` | the engine: `Engine`, storage and manifest interfaces, the error types |
+| `@agentruntime-labs/abcp-client/net` | the transport: `createWebTransport`, token handling, manifest loading |
+| `@agentruntime-labs/abcp-client/net/node` | `createNodeTransport`, the transport for Node |
+| `@agentruntime-labs/abcp-client/net/web` | `createWebTransport` alone, for browsers |
+| `@agentruntime-labs/abcp-client/platform` | browser storage (IndexedDB), Web Locks and tab coordination |
+| `@agentruntime-labs/abcp-client/platform/node` | `createNodeHost`: file storage and tab hosting for Node |
+| `@agentruntime-labs/abcp-client/platform/web` | `createWebHost`: the browser host |
+| `@agentruntime-labs/abcp-client/query` | the local query layer |
+| `@agentruntime-labs/abcp-client/fake` | an in-process fake server, with a manual clock, for tests of an app |
 
-Files under `dist/` can also be imported by path (`@agentruntime/abcp-client/dist/...`).
+Files under `dist/` can also be imported by path (`@agentruntime-labs/abcp-client/dist/...`).
 
 ## Example
 
 An engine against the in-process fake server: follow a keyspace, write a value, read it back.
 
 ```js
-import { Engine, MemoryStorage, StaticManifests, set } from "@agentruntime/abcp-client/engine";
-import { FakeServer, ManualClock } from "@agentruntime/abcp-client/fake";
+import { Engine, MemoryStorage, StaticManifests, set } from "@agentruntime-labs/abcp-client/engine";
+import { FakeServer, ManualClock } from "@agentruntime-labs/abcp-client/fake";
 
 const manifests = new StaticManifests({
   version: 1,
