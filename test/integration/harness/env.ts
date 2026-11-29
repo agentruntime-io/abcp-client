@@ -1,6 +1,11 @@
 // The environment of an integration test: a test issuer, the Go server behind a cuttable proxy, and clients (an engine over the real
 // transport and the real manifests adapter) that connect through the proxy.
 
+import * as http from "node:http";
+import type { DescService } from "@bufbuild/protobuf";
+import { createClient, type Client, type Interceptor } from "@connectrpc/connect";
+import { createConnectTransport } from "@connectrpc/connect-node";
+import { SyncService } from "../../../src/gen/abcp/v2/sync_pb.js";
 import {
   Engine,
   systemRandom,
@@ -40,6 +45,8 @@ export interface ClientOptions {
   grants?: Grant[];
   /** The lifetime of the first token, in seconds. */
   lifetimeS?: number;
+  /** A token of the test's own making (`serviceToken`, ...): the first one, and the one the engine is given again when it asks. */
+  token?: string;
   /** What the app gives the engine when it asks for a new token. */
   refresh?: (n: number) => TokenGrant | string | undefined;
   /** The HTTP client: connect-node over HTTP/1.1 (default) or HTTP/2, or `fetch` (the browser's shape). */
@@ -77,6 +84,7 @@ export interface TestClient {
 export class Env {
   private readonly clients: TestClient[] = [];
   private readonly extraProxies: Proxy[] = [];
+  private readonly rpcAgent = new http.Agent({ keepAlive: false });
 
   private constructor(
     readonly issuers: IssuerServer,
@@ -122,13 +130,40 @@ export class Env {
     return this.issuers.user.mint({ sub: o.sub, ...(o.deviceId !== undefined ? { deviceId: o.deviceId } : {}), grants: o.grants ?? ALL, ...(o.lifetimeS !== undefined ? { lifetimeS: o.lifetimeS } : {}) });
   }
 
+  /** A token of a SERVICE principal of the user issuer (`abcp.kind` "service", 10 [AUTH-39]): the claims member `abcp` is replaced whole, so it carries the grants too. */
+  serviceToken(o: { sub: string; grants?: Grant[]; lifetimeS?: number }): string {
+    const grants = (o.grants ?? ALL).map((g) => ({ ks: g.ks, actions: g.actions }));
+    return this.issuers.user.mint({ sub: o.sub, ...(o.lifetimeS !== undefined ? { lifetimeS: o.lifetimeS } : {}), claims: { abcp: { kind: "service", grants } } });
+  }
+
+  /** A token of the app's admin issuer with `admin` on every keyspace (10 [AUTH-41]). */
+  adminToken(sub: string): string {
+    return this.issuers.admin.mint({ sub, grants: [{ ks: "**", actions: ["admin"] }] });
+  }
+
+  /** A plain Connect client of the Go server's `AdminService` and `SyncService` (binary, HTTP/1.1) with a fixed bearer token, beside the engine's own transport. */
+  rpc<S extends DescService>(service: S, token: string): Client<S> {
+    const bearer: Interceptor = (next) => (req) => {
+      req.header.set("Authorization", `Bearer ${token}`);
+      return next(req);
+    };
+    return createClient(service, createConnectTransport({ baseUrl: this.url, httpVersion: "1.1", useBinaryFormat: true, interceptors: [bearer], nodeOptions: { agent: this.rpcAgent } }));
+  }
+
+  /** The features that `ServerInfo` lists (`SyncService.GetServerInfo`). */
+  async serverFeatures(token: string): Promise<string[]> {
+    const r = await this.rpc(SyncService, token).getServerInfo({});
+    return [...(r.serverInfo?.features ?? [])];
+  }
+
   async client(o: ClientOptions): Promise<TestClient> {
     const deviceId = o.deviceId ?? `dev-${o.sub}`;
     let refreshes = 0;
     const tokens = new TokenStore({
-      initial: this.token({ sub: o.sub, deviceId, ...(o.grants !== undefined ? { grants: o.grants } : {}), ...(o.lifetimeS !== undefined ? { lifetimeS: o.lifetimeS } : {}) }),
+      initial: o.token ?? this.token({ sub: o.sub, deviceId, ...(o.grants !== undefined ? { grants: o.grants } : {}), ...(o.lifetimeS !== undefined ? { lifetimeS: o.lifetimeS } : {}) }),
       source: () => {
         refreshes++;
+        if (o.token !== undefined) return o.token;
         return o.refresh !== undefined ? o.refresh(refreshes) : this.token({ sub: o.sub, deviceId, ...(o.grants !== undefined ? { grants: o.grants } : {}) });
       },
     });
@@ -179,6 +214,7 @@ export class Env {
     await Promise.all(this.extraProxies.map((p) => p.close().catch(() => undefined)));
     await this.server.kill().catch(() => undefined);
     await this.issuers.close().catch(() => undefined);
+    this.rpcAgent.destroy();
   }
 }
 
