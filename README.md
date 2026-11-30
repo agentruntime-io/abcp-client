@@ -11,7 +11,7 @@ serves, and tells the app what it shows. The query layer answers live queries ov
 npm install @agentruntime-labs/abcp-client@alpha
 ```
 
-This is client `2.0.0-alpha.8`, which pairs with abcp-server `v2.0.0-alpha.6`. The wire files are byte-identical to client
+This is client `2.0.0-alpha.8`, which pairs with abcp-server `v2.0.0-alpha.7` (and works with `v2.0.0-alpha.6`). The wire files are byte-identical to client
 `2.0.0-alpha.6`; alpha.7 and alpha.8 change only packaging and docs. Licensed under the Apache License 2.0 (see `LICENSE`).
 
 Earlier releases named the package `@agentruntime/abcp-client`; that name was never published on npm. Import from
@@ -119,7 +119,7 @@ ABCP_SERVER_DIR=../abcp-server npm test
 ## `listKeyspaces` (experimental)
 
 The transport has `listKeyspaces(req, opts)` for the server's experimental `SyncService.ListKeyspaces` (spec 09 §9.11, not part of
-ABCP v2.0; abcp-server `v2.0.0-alpha.6`, behind its `x-list-keyspaces.v1` switch).
+ABCP v2.0; abcp-server `v2.0.0-alpha.7`, and `v2.0.0-alpha.6`, behind its `x-list-keyspaces.v1` switch).
 
 - It lists the keyspaces of the app that the caller may read, in creation order.
 - The caller is a SERVICE principal or a principal of the app's admin issuer; a USER or DEVICE token gets PermissionDenied.
