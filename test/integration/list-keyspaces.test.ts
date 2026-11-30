@@ -148,6 +148,9 @@ describe.skipIf(!goAvailable)("ListKeyspaces against the Go server, the switch o
     // the pattern filter ([XKS-3]) beside the pages
     expect(ids((await all(svc, req({ keyspacePattern: "acme/pub/*", pageSize: 2 }))).entries)).toEqual(READABLE);
     expect((await all(svc, req({ keyspacePattern: "acme/priv/**" }))).entries).toEqual([]);
+    // a pattern that narrows the readable set: the listing is exactly that subset, so a server that ignored the filter fails here ([XKS-3])
+    expect(ids((await all(svc, req({ keyspacePattern: "acme/pub/k1" }))).entries)).toEqual(["acme/pub/k1"]);
+    expect(ids((await all(svc, req({ keyspacePattern: "acme/pub/k4", pageSize: 2 }))).entries)).toEqual(["acme/pub/k4"]);
   });
 
   it("[XKS-3] [XKS-5]: the kind filter, include_archived, and a deleted keyspace never listed", async () => {
