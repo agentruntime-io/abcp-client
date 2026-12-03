@@ -23,7 +23,7 @@ import { CreateUploadRequestSchema, CreateUploadResponseSchema, MutationResultSc
 import { ChangeKind, Code, KeyChangeSchema, RetryReason, RetrySchema, SystemKind } from "../src/gen/abcp/v2/types_pb.js";
 import { sha256 } from "../src/rules/crypto.js";
 import { goOffline, goOnline, KS, MANIFEST, ofType, rejectResult, retryResult, types } from "./helpers/engine.js";
-import { brig, bytesOf, drive } from "./helpers/presence.js";
+import { brig, bytesOf, drive, until } from "./helpers/presence.js";
 import { FakeRaw } from "./helpers/raw.js";
 import { settleAll, tabsRig } from "./helpers/tabs.js";
 
@@ -501,11 +501,8 @@ describe("14 [CLI-44], 09 [READ-89]: an action that names a staged blob that is 
     const waits: string[] = [];
     const ac = new AbortController();
     const p = r.engine.uploadBlob(KS, bytes, { blobId: ref.blobId, signal: ac.signal, onWait: (w) => waits.push(w.reason) }).catch((e: unknown) => e);
-    for (let i = 0; i < 100 && waits.length < 2; i++) {
-      await r.clock.yield(); // the digest of the bytes is the platform's, and the clock does not wait for it
-      await r.engine.settle();
-      await r.clock.advance(1000);
-    }
+    // the digest of the bytes is the platform's, and the clock does not wait for it: a deadline in real time
+    await until(r, () => waits.length >= 2, "the upload waited twice on BLOB_WITHHELD", 1000);
     expect(waits.length).toBeGreaterThanOrEqual(2);
     expect(new Set(waits)).toEqual(new Set(["BLOB_WITHHELD"]));
     ac.abort();
@@ -521,10 +518,7 @@ describe("14 [CLI-44], 09 [READ-89]: an action that names a staged blob that is 
     const { mutationId } = await submitWith(r, [ref.blobId]);
     r.server.inject("createUpload", { kind: "status", status: "ResourceExhausted", reject: mk(Code.QUOTA_EXCEEDED, { details: { quota: "bytes_per_app" } }) }); // final: the row is never made
     await goOnline(r);
-    for (let i = 0; i < 6 && !committed(r, mutationId); i++) {
-      await r.clock.advance(1000);
-      await r.engine.settle();
-    }
+    await until(r, () => committed(r, mutationId), "the action committed", 1000);
     expect(committed(r, mutationId)).toBe(true);
     // the refused upload came first; the action was sent all the same, and the server, which had no row, answered BLOB_MISSING; the repair uploaded, and the resend committed
     expect(order(r, "createUpload", "commitBlob", "mutate")).toEqual(["createUpload", "mutate", "createUpload", "commitBlob", "mutate"]);
@@ -555,10 +549,7 @@ describe("14 Table 14.1, 09 [READ-4]: HISTORY_DIVERGED from a blob call holds th
       await r.engine.settle();
       expect(calls(r.server, "mutate")).toBe(0);
       // the keyspace is open: the LoadState that the hold repeats with its backoff (09 [READ-70]) ends the hold, and the action goes
-      for (let i = 0; i < 4 && !committed(r, a.mutationId); i++) {
-        await r.clock.advance(30_000);
-        await r.engine.settle();
-      }
+      await until(r, () => committed(r, a.mutationId), "the action committed", 30_000);
       expect(committed(r, a.mutationId)).toBe(true);
       expect(holds(r)).toEqual([]);
       expect(heldEvents(r)).toEqual(["start:HISTORY_DIVERGED", "stop:HISTORY_DIVERGED"]);
@@ -575,10 +566,7 @@ describe("14 Table 14.1, 09 [READ-4]: HISTORY_DIVERGED from a blob call holds th
     await goOnline(r);
     expect(holds(r)).toEqual([`keyspace:${KS}:HISTORY_DIVERGED`]);
     expect(calls(r.server, "mutate")).toBe(0);
-    for (let i = 0; i < 8 && !committed(r, mutationId); i++) {
-      await r.clock.advance(30_000);
-      await r.engine.settle();
-    }
+    await until(r, () => committed(r, mutationId), "the action committed", 30_000);
     expect(committed(r, mutationId)).toBe(true);
     expect(r.server.blobs.row(KS, ref.blobId)?.state).toBe("committed");
     expect(holds(r)).toEqual([]);
@@ -877,7 +865,7 @@ describe("14 [CLI-65], [CLI-66], [CLI-77], 09 [READ-94]: the staged bytes of the
     r.server.deleteKeyspace(KS);
     await r.engine.settle();
     expect(r.engine.deadLetterEntries().map((d) => [d.mutationId, d.reason])).toEqual([[mutationId, "KEYSPACE_DELETED"]]);
-    for (let i = 0; i < 10 && (await stash.list()).length > 1; i++) await r.engine.settle();
+    await until(r, async () => (await stash.list()).length <= 1, "the unnamed bytes were erased");
     expect((await stash.list()).map((s) => s.blobId)).toEqual([named.blobId]);
     expect(await stash.get(KS, unnamed.blobId)).toBeUndefined();
   });

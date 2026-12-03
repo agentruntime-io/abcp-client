@@ -392,7 +392,8 @@ describe("V21 SHOULD-5, 14 [CLI-44]: a transfer has a time bound, and the engine
     const slow: BlobHttp = { put: (_u, _h, _b, o) => (signals.push(o?.signal), new Promise(() => undefined)), get: (u, o) => real.get(u, o) };
     const r = await brig({ server: r0.server, clock: r0.clock, manifests: r0.manifests, seed: 9, cfg: { blobs: { http: slow, transferTimeoutMs: 5000 } } });
     const p = r.engine.uploadBlob(KS, bytesOf(10)).catch((e: unknown) => e);
-    for (let i = 0; i < 40 && signals.length === 0; i++) await r.clock.yield();
+    // the digest of the bytes is the platform's (real work): wait for the PUT under a deadline, with the clock still (stepMs 0), so the 5 s of the timeout below start when the PUT does
+    await until(r, () => signals.length > 0, "the PUT of the upload started", 0);
     expect(signals).toHaveLength(1);
     await r.clock.advance(4_900);
     expect(signals[0]?.aborted).toBe(false);
@@ -417,7 +418,7 @@ describe("V21 SHOULD-5, 14 [CLI-44]: a transfer has a time bound, and the engine
     const c = await brig({ server: r0.server, clock: r0.clock, manifests: r0.manifests, sub: "cat", seed: 41, cfg: { blobs: { http: hang } } });
     const before = signals.length;
     const p = c.engine.getBlob(KS, ref.blobId).catch((e: unknown) => e);
-    for (let i = 0; i < 50 && signals.length === before; i++) await c.clock.yield();
+    await until(c, () => signals.length > before, "the GET of the download started", 0);
     expect(signals.length).toBe(before + 1);
     expect(signals.at(-1)?.aborted).toBe(false);
     await c.engine.stop();
@@ -446,7 +447,9 @@ describe("V21 SHOULD-6, 14 [CLI-44], [CLI-61]: a follower's upload or delete run
     expect(t2.engine.status().role).toBe("follower");
     let done = false;
     const p = t2.engine.uploadBlob(KS, bytesOf(1 << 20)).then(() => (done = true));
-    for (let i = 0; i < 80 && !done; i++) {
+    const end = Date.now() + 60_000;
+    while (!done && Date.now() < end) {
+      await new Promise((res) => setTimeout(res, 2)); // the digest of 1 MiB is the platform's: real time, which the clock does not count
       await r.clock.advance(1000);
       await settleAll(t1.engine, t2.engine);
     }
@@ -466,7 +469,11 @@ describe("V21 SHOULD-6, 14 [CLI-44], [CLI-61]: a follower's upload or delete run
     await settleAll(t1.engine, t2.engine);
     const ac = new AbortController();
     const p = t2.engine.uploadBlob(KS, bytesOf(100), { signal: ac.signal }).catch((e: unknown) => e);
-    for (let i = 0; i < 20 && signals.length === 0; i++) await settleAll(t1.engine, t2.engine);
+    const end = Date.now() + 60_000;
+    while (signals.length === 0 && Date.now() < end) {
+      await new Promise((res) => setTimeout(res, 2)); // the digest is the platform's: real time
+      await settleAll(t1.engine, t2.engine);
+    }
     expect(signals).toHaveLength(1);
     expect(signals[0]?.aborted).toBe(false);
     ac.abort();

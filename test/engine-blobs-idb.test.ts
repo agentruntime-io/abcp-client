@@ -102,7 +102,10 @@ describe("09 [READ-94], 14 [CLI-44]: on the browser host the bytes that an actio
     expect(Buffer.from(w.server.blobs.object(KS, ref.blobId) as Uint8Array).equals(Buffer.from(bytes))).toBe(true);
     expect(w.server.blobs.row(KS, ref.blobId)).toMatchObject({ state: "committed", contentType: "image/png" });
     // 09 [READ-94]: confirmed: the bytes go from IndexedDB
-    for (let i = 0; i < 10 && (await second.engine.stagedBlobs()).length > 0; i++) await second.engine.settle();
+    for (const end = Date.now() + 60_000; (await second.engine.stagedBlobs()).length > 0 && Date.now() < end; ) {
+      await new Promise((res) => setTimeout(res, 5)); // the erasure is IndexedDB's real work, after the engine's queue
+      await second.engine.settle();
+    }
     expect(await second.engine.stagedBlobs()).toEqual([]);
     await second.engine.stop();
   });
@@ -204,7 +207,10 @@ describe("14 [CLI-65], [CLI-66]: the staged bytes are erased with the partition 
     expect(a.engine.keyspaceInfo(KS)?.purged).toBe(true);
     expect(a.events.filter((e) => e.type === "exported").map((e) => (e as { mutationId: string }).mutationId)).toEqual([mutationId]);
     // 09 [READ-94], 14 [CLI-66]: the bytes of the action that was quarantined stay (it can be re-submitted); the others of the keyspace go
-    for (let i = 0; i < 10 && (await a.engine.stagedBlobs()).length > 1; i++) await a.engine.settle();
+    for (const end = Date.now() + 60_000; (await a.engine.stagedBlobs()).length > 1 && Date.now() < end; ) {
+      await new Promise((res) => setTimeout(res, 5)); // the erasure is IndexedDB's real work, after the engine's queue
+      await a.engine.settle();
+    }
     expect((await a.engine.stagedBlobs()).map((s) => s.blobId)).toEqual([named.blobId]);
     expect(await a.engine.stagedBlobs()).not.toContainEqual(expect.objectContaining({ blobId: unnamed.blobId }));
     await a.engine.stop();

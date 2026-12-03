@@ -109,7 +109,7 @@ export async function brig(opts: RigOptions & { limits?: Record<string, number> 
 }
 
 /** Lets a call that waits for the clock run to its end: the clock moves by `stepMs` until it settles, and the result is what it gave, or its failure. */
-export async function drive<T>(r: Rig, p: Promise<T>, stepMs = 1000, max = 300): Promise<T> {
+export async function drive<T>(r: Rig, p: Promise<T>, stepMs = 1000, max = 300, deadlineMs = 60_000): Promise<T> {
   let done = false;
   let failed = false;
   let value: T | undefined;
@@ -125,12 +125,16 @@ export async function drive<T>(r: Rig, p: Promise<T>, stepMs = 1000, max = 300):
       err = e;
     },
   );
-  for (let i = 0; i < max && !done; i++) {
+  // The call may wait for real I/O (hashing, files) that the engine's clock does not wait for: the bound is a real-time deadline, not a count of rounds, and each round lets real I/O progress first.
+  void max;
+  const end = Date.now() + deadlineMs;
+  while (!done) {
+    if (Date.now() > end) throw new Error("the call did not finish");
     await r.clock.yield();
+    await new Promise((res) => setTimeout(res, 1));
     await r.engine.settle().catch(() => undefined);
     if (!done) await r.clock.advance(stepMs);
   }
-  if (!done) throw new Error("the call did not finish");
   if (failed) throw err;
   return value as T;
 }

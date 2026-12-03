@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { blobUrlAllowed, MemoryBlobStash, set, type StagedBlob } from "../src/engine/index.js";
 import { goOffline, goOnline, KS } from "./helpers/engine.js";
-import { brig, bytesOf } from "./helpers/presence.js";
+import { brig, bytesOf, until } from "./helpers/presence.js";
 
 const syncs: { dir: string; names: string[] }[] = [];
 vi.mock("../src/platform/fsync.js", async (orig) => {
@@ -90,17 +90,11 @@ describe("V23 SHOULD-3, 09 [READ-94], 14 [CLI-44], [CLI-45]: a staged entry whos
     const ref = await r.engine.stageBlob(KS, bytesOf(300));
     const a = await r.engine.submit({ keyspaceId: KS, opType: "Set", changes: [set("settings/a", 1)], blobRefs: [ref.blobId] });
     await goOnline(r);
-    for (let i = 0; i < 6; i++) {
-      await r.clock.advance(60_000);
-      await r.engine.settle();
-    }
+    await until(r, () => r.engine.status().holds.some((h) => h.code === "BLOB_MISSING"), "the action was held on BLOB_MISSING", 60_000);
     expect(r.engine.status().holds.map((h) => h.code)).toEqual(["BLOB_MISSING"]);
     damaged = false;
     await r.engine.stageBlob(KS, bytesOf(300), { blobId: ref.blobId });
-    for (let i = 0; i < 20 && r.engine.outbox().some((e) => e.mutationId === a.mutationId); i++) {
-      await r.clock.advance(5_000);
-      await r.engine.settle();
-    }
+    await until(r, () => !r.engine.outbox().some((e) => e.mutationId === a.mutationId), "the action left the outbox", 5_000);
     expect(r.engine.status().holds).toEqual([]);
     expect(r.events.some((e) => e.type === "committed" && e.mutationId === a.mutationId)).toBe(true);
   });

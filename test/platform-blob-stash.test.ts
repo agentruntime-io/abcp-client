@@ -109,9 +109,12 @@ describe("14 [CLI-44], 09 [READ-94]: an engine that restarts with an action whos
     const { mutationId } = await first.engine.submit({ keyspaceId: KS, opType: "Set", changes: [set("settings/a", 1)], blobRefs: [ref.blobId] });
     await first.engine.stop();
     // the process restarts: the outbox is the storage's, the bytes are the stash's
-    const second = await brig({ server: first.server, clock: first.clock, manifests: first.manifests, storage: first.storage, seed: 12, cfg: { blobs: { stash: new FileBlobStash(dir) } } });
+    const second = await brig({ server: first.server, clock: first.clock, manifests: first.manifests, storage: first.storage, seed: 12, start: false, cfg: { blobs: { stash: new FileBlobStash(dir) } } });
     second.random.fixed = 0;
+    // `Engine.create` has loaded the stored outbox; the engine is not started yet, so nothing can have sent or committed the action (a started engine with a fast stash commits it before this line)
     expect(second.engine.outbox().map((e) => e.mutationId)).toEqual([mutationId]);
+    second.engine.start();
+    await second.engine.settle();
     // the stash reads files, which the engine's clock does not wait for: the test waits for what it expects (a deadline, no assumption about the time that the files take)
     await until(second, () => second.events.some((e) => e.type === "committed" && e.mutationId === mutationId), "the restarted engine committed the action");
     expect(Buffer.from(first.server.blobs.object(KS, ref.blobId) as Uint8Array).equals(Buffer.from(bytes))).toBe(true);
