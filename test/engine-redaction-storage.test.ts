@@ -76,7 +76,8 @@ describe("14 [CLI-76] on the file storage: the erased bytes are not on disk afte
       return s.journal.length >= 1 && s.deadLetters.length >= 1 && s.exports.length >= 1;
     }, "an entry in each store");
     r.server.write(KS, [kc("settings/p", "set", `${SECRET}-2`)]); // a record in the tail of the persisted replica
-    await waitFor(r, async () => ((await storage.load()).replicas[0]?.tail.length ?? 0) > 0, "the record in the tail");
+    // the record of that very write (not the echo of an earlier action) is in the tail: the image follows the state, which is what the erasure keeps and blanks in place
+    await waitFor(r, async () => ((await storage.load()).replicas[0]?.tail ?? []).some((x) => x.changes.some((c) => Buffer.from(c.value).includes(`${SECRET}-2`))), "the record in the tail");
     const before = diskBytes(path.join(dir, "p"));
     expect(before.includes(SECRET)).toBe(true);
     // every place that the rule names holds it now
@@ -92,8 +93,18 @@ describe("14 [CLI-76] on the file storage: the erased bytes are not on disk afte
     // the journal was rewritten as the snapshot, the one line of the state, which holds what is not erased and what the redaction left (the mark, the blanked changes)
     const lines = readFileSync(path.join(dir, "p", "journal.jsonl"), "utf8").trimEnd().split("\n");
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain("redacted/v1");
     const st2 = await storage.load();
+    // Two paths are right (replica-store.ts persistRecordsErasing): an image that follows the state is blanked in place (it keeps its pages and records, with the mark), and one that does not at that moment
+    // (a transaction of the erasure that failed and was made again, `retryErasure`) is deleted with what it held. The test cannot force the first (the engine's `image.ok` is not observable), so it checks
+    // each for what it must hold: the replica with the mark when the snapshot holds one, no replica and no value when it does not.
+    if (lines[0]?.includes('"op":"replicaBegin"')) {
+      expect(lines[0]).toContain("redacted/v1");
+      expect(st2.replicas).toHaveLength(1);
+    } else {
+      expect(st2.replicas).toEqual([]);
+      expect(lines[0]).not.toContain("replicaAppend");
+    }
+    expect(JSON.stringify(st2, (_k, v: unknown) => (typeof v === "bigint" ? v.toString() : v instanceof Uint8Array ? Buffer.from(v).toString("latin1") : v))).not.toContain(SECRET);
     expect(st2.deadLetters[0]?.redacted).toBe(true);
     expect(st2.exports[0]?.redacted).toBe(true);
     // a restart of the process reads the file: the state is what the server holds, with nothing of the value
